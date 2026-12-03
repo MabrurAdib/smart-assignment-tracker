@@ -1,0 +1,23 @@
+{
+  "name": "Smart Assignment Tracker",
+  "short_name": "Smart Tracker",
+  "description": "Offline-first assignment & Zoom attendance tracker with manual entry, smart batch parsing, and XLSX export.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

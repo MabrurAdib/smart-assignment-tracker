@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Smart Assignment Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>Smart Assignment Tracker</h1>
+      </div>
+      <div class="header-actions">
+        <button id="backupBtn" class="icon-btn" title="Backup / Restore JSON (Compatible with Submission Hub)" aria-label="Backup">💾</button>
+      </div>
+    </div>
+
+    <nav class="main-tabs" role="tablist">
+      <button class="main-tab active" data-tab="assignments">
+        Assignments <span class="badge" id="assignmentsBadge">0</span>
+      </button>
+      <button class="main-tab" data-tab="smart">
+        Smart Entry
+      </button>
+      <button class="main-tab" data-tab="database">
+        Database <span class="badge" id="studentsBadge">0</span>
+      </button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1 (DEFAULT HOME): ASSIGNMENTS (MANUAL + SAVED NOTES) -->
+    <section id="tab-assignments" class="tab-panel active">
+      <div class="search-wrap">
+        <input type="search" id="assignmentSearch" placeholder="Search assignment titles, student IDs, or names..." autocomplete="off" />
+      </div>
+
+      <div id="assignmentsList" class="assignments-grid"></div>
+      <div id="assignmentsEmpty" class="empty-state hidden">
+        <p>No assignment notes yet.</p>
+        <p class="muted">Tap the <strong>+</strong> button below for manual entry, or switch to <strong>Smart Entry</strong> to batch-paste a Zoom attendance list.</p>
+      </div>
+    </section>
+
+    <!-- TAB 2 (SECONDARY): SMART DATA ENTRY -->
+    <section id="tab-smart" class="tab-panel">
+      <!-- STEP 1: PASTE & PARSE -->
+      <div id="smartInputCard" class="card mb-12">
+        <div class="panel-head">
+          <div>
+            <h2>⚡ Smart Batch Entry</h2>
+            <p class="muted">Paste Zoom participant lists, messy names, or Student IDs. Unique matches resolve automatically; ambiguous or unknown lines stay editable in the review table.</p>
+          </div>
+          <button id="clearSmartInputBtn" class="btn-secondary btn-sm">Clear</button>
+        </div>
+
+        <div class="stack-form mt-12">
+          <label for="smartTitleInput">Note Title *</label>
+          <input type="text" id="smartTitleInput" placeholder='e.g. Romantic Poetry (Online 3/12/2026)' autocomplete="off" />
+
+          <label for="smartBulkText" class="mt-10">Paste Attendance List (one per line or comma-separated)</label>
+          <textarea
+            id="smartBulkText"
+            rows="8"
+            placeholder="Paste IDs, names, or Zoom lines here...
+Example:
+Adnan (N243018)
+N243011
+Saif Uddin
+Mossharrof
+Rohit (N243001)"
+          ></textarea>
+
+          <div class="btn-row mt-10">
+            <button type="button" id="parseSmartListBtn" class="btn-primary flex-1">✨ Generate Review Table</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- STEP 2: STAGING / REVIEW TABLE -->
+      <div id="smartReviewCard" class="card hidden">
+        <div class="modal-top">
+          <input type="text" id="smartReviewTitle" class="title-input" placeholder="Note Title" />
+          <button id="discardSmartReviewBtn" class="close-btn" title="Discard Draft" aria-label="Discard">✕</button>
+        </div>
+
+        <!-- Add extra single student using existing autocomplete mechanism -->
+        <div class="entry-box mt-10">
+          <label for="smartQuickAddInput" class="entry-label">Add Another Student (ID or Name)</label>
+          <div class="entry-input-row">
+            <div class="autocomplete-wrap">
+              <input
+                type="text"
+                id="smartQuickAddInput"
+                placeholder="e.g. N243091 or Tasnim Ahmed"
+                autocomplete="off"
+                autocapitalize="characters"
+              />
+              <div id="smartMatchDropdown" class="match-dropdown hidden"></div>
+            </div>
+            <button type="button" id="smartQuickAddBtn" class="btn-primary">Add</button>
+          </div>
+          <div id="smartMatchPreviewPill" class="match-preview">
+            Type a Student ID or Name to match with local database...
+          </div>
+        </div>
+
+        <div class="entry-toolbar mt-10">
+          <div class="stats-inline">
+            <span class="total-pill">Total: <strong id="smartTotalCount">0</strong></span>
+            <span class="review-pill" id="smartNeedsReviewBadge">0 Needs Review</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="smartSortBtn" class="btn-secondary btn-sm">Sort: Entry Order</button>
+          </div>
+        </div>
+
+        <p class="muted mt-10">Tap any <strong>ID</strong>, <strong>Batch</strong>, or <strong>Name</strong> cell below to edit directly, or tap 🔍 on a row to pick from your Student Database.</p>
+
+        <div class="table-wrap smart-table-wrap mt-10">
+          <table class="data-table submission-table">
+            <thead>
+              <tr>
+                <th style="width: 42px;">SL.</th>
+                <th style="min-width: 125px;">ID &amp; BATCH</th>
+                <th style="min-width: 165px;">NAME (EDITABLE)</th>
+                <th>DATE</th>
+                <th style="width: 74px;"></th>
+              </tr>
+            </thead>
+            <tbody id="smartReviewTableBody"></tbody>
+          </table>
+        </div>
+
+        <div class="modal-footer mt-12">
+          <button type="button" id="backToSmartPasteBtn" class="btn-secondary">← Back to Text</button>
+          <button type="button" id="doneSmartReviewBtn" class="btn-success">Done &amp; Save to Home</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: STUDENT DATABASE -->
+    <section id="tab-database" class="tab-panel">
+      <div class="card mb-12">
+        <div class="panel-head">
+          <div>
+            <h2>Student Roster</h2>
+            <p class="muted">Import from Excel (.xlsx / .csv), add manually, sort serially (N2430** first, others at bottom), or export XLSX.</p>
+          </div>
+          <div class="btn-row">
+            <label class="btn-primary btn-sm file-btn">
+              📥 Import Excel
+              <input type="file" id="excelRosterInput" accept=".xlsx,.xls,.csv" hidden />
+            </label>
+            <button id="exportDatabaseXlsxBtn" class="btn-secondary btn-sm">📤 Export XLSX</button>
+            <button id="addStudentBtn" class="btn-secondary btn-sm">+ Add Student</button>
+          </div>
+        </div>
+
+        <div class="db-filter-row mt-10">
+          <div class="search-wrap flex-1">
+            <input type="search" id="studentSearch" placeholder="Filter roster by ID, name, or batch..." autocomplete="off" />
+          </div>
+          <button id="toggleDbSortBtn" class="btn-secondary btn-sm">Sort: Default</button>
+        </div>
+
+        <div class="table-wrap mt-10">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width: 44px;">SL.</th>
+                <th>Student ID</th>
+                <th>Name</th>
+                <th>Batch</th>
+                <th style="width: 42px;"></th>
+              </tr>
+            </thead>
+            <tbody id="studentTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- FLOATING ACTION BUTTON (ON HOME TAB) -->
+  <button id="newAssignmentFab" class="fab" title="Create New Assignment Note" aria-label="New Assignment">+</button>
+
+  <!-- MODAL: ASSIGNMENT DATA ENTRY (EXISTING MANUAL MECHANISM + FULL-SCREEN LONG SS) -->
+  <div id="entryModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="entryModalBackdrop"></div>
+    <div class="modal-card entry-modal-card" id="entryModalCard">
+      <div class="modal-top">
+        <input type="text" id="entryNoteTitle" class="title-input" placeholder="Assignment Title (e.g., Victorian Poetry)" />
+        <button id="toggleFullScreenBtn" class="close-btn fullscreen-btn" title="Toggle Full-Screen Scroll View (Long Screenshot Mode)" aria-label="Toggle Full Screen"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg></button>
+        <button id="closeEntryModalBtn" class="close-btn" aria-label="Close">✕</button>
+      </div>
+
+      <!-- Dual ID + Name Entry Section -->
+      <div class="entry-box" id="entryInputSection">
+        <label for="entryInput" class="entry-label">Add Entry (Student ID or Name)</label>
+        <div class="entry-input-row">
+          <div class="autocomplete-wrap">
+            <input
+              type="text"
+              id="entryInput"
+              placeholder="e.g. N243091 or Tasnim Ahmed"
+              autocomplete="off"
+              autocapitalize="characters"
+            />
+            <div id="matchDropdown" class="match-dropdown hidden"></div>
+          </div>
+          <button id="addEntryBtn" class="btn-primary">Add</button>
+        </div>
+        <div id="matchPreviewPill" class="match-preview">
+          Type a Student ID or Name to match with local database...
+        </div>
+      </div>
+
+      <!-- Toolbar -->
+      <div class="entry-toolbar">
+        <span class="total-pill">Total Submitted: <strong id="totalSubmittedCount">0</strong></span>
+        <div class="btn-row">
+          <button id="toggleSortBtn" class="btn-secondary btn-sm">Sort: Entry Order</button>
+          <button id="exportXlsxBtn" class="btn-secondary btn-sm">Export XLSX</button>
+        </div>
+      </div>
+
+      <!-- Submissions Table -->
+      <div class="table-wrap entry-table-wrap" id="entryTableWrap">
+        <table class="data-table submission-table">
+          <thead>
+            <tr>
+              <th style="width: 46px;">SL.</th>
+              <th>ID &amp; BATCH</th>
+              <th>NAME</th>
+              <th>SUBMITTED DATE</th>
+              <th>TIME</th>
+              <th class="action-col" style="width: 42px;"></th>
+            </tr>
+          </thead>
+          <tbody id="submissionTableBody"></tbody>
+        </table>
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="modal-footer" id="entryModalFooter">
+        <button id="deleteNoteBtn" class="btn-danger-soft">Delete Note</button>
+        <button id="doneEntryModalBtn" class="btn-primary">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PICK STUDENT FROM DATABASE FOR STAGING ROW -->
+  <div id="pickStudentModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="pickStudentModal"></div>
+    <div class="modal-card small-modal">
+      <div class="modal-top">
+        <h3>Match From Database</h3>
+        <button class="close-btn" data-close-modal="pickStudentModal">✕</button>
+      </div>
+      <div class="search-wrap">
+        <input type="search" id="pickStudentSearch" placeholder="Search student ID or name..." autocomplete="off" />
+      </div>
+      <div id="pickStudentList" class="pick-list"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT STUDENT -->
+  <div id="studentModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="studentModal"></div>
+    <div class="modal-card small-modal">
+      <div class="modal-top">
+        <h3>Add / Update Student</h3>
+        <button class="close-btn" data-close-modal="studentModal">✕</button>
+      </div>
+      <form id="studentForm" class="stack-form">
+        <label>Student ID *</label>
+        <input type="text" id="stuIdInput" placeholder="e.g. N243091" required />
+        <label>Full Name *</label>
+        <input type="text" id="stuNameInput" placeholder="e.g. Tasnim Ahmed" required />
+        <label>Batch (auto-classified if blank)</label>
+        <input type="text" id="stuBatchInput" placeholder="e.g. ELL-48 or Others" />
+        <div class="modal-footer mt-12">
+          <button type="button" class="btn-secondary" data-close-modal="studentModal">Cancel</button>
+          <button type="submit" class="btn-primary">Save Student</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: BACKUP & RESTORE -->
+  <div id="backupModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="backupModal"></div>
+    <div class="modal-card small-modal">
+      <div class="modal-top">
+        <h3>Backup &amp; Restore</h3>
+        <button class="close-btn" data-close-modal="backupModal">✕</button>
+      </div>
+      <p class="muted">All data is stored offline under <code>smart_assignment_tracker_data</code>. Fully JSON-compatible with Submission Hub backups.</p>
+      <div class="btn-row mt-12">
+        <button id="exportJsonBtn" class="btn-primary">⬇️ Export JSON</button>
+        <label class="btn-secondary file-btn">
+          ⬆️ Import JSON
+          <input type="file" id="importJsonInput" accept=".json" hidden />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
