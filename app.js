@@ -18,7 +18,7 @@ let ignorePopCount = 0;
 
 function loadState() {
   try {
-    // 1. Check dedicated permanent key first
+    // 1. Check permanent dedicated key first
     const primaryRaw = localStorage.getItem(STORAGE_KEY);
     if (primaryRaw) {
       const parsed = JSON.parse(primaryRaw);
@@ -31,7 +31,7 @@ function loadState() {
     }
 
     // 2. Auto-migrate from future/legacy keys of Smart Assignment Tracker ONLY
-    // (Isolated from Submission Hub's 'submission_hub_data' so both apps stay independent!)
+    // (Keeps Submission Hub's 'submission_hub_data' completely separate!)
     const legacyTrackerKeys = ['smart_assignment_tracker_v1', 'smartAssignmentTrackerData'];
     for (const key of legacyTrackerKeys) {
       const val = localStorage.getItem(key);
@@ -89,12 +89,12 @@ function compareStudentIds(idA, idB) {
   if (aIsPrimary && !bIsPrimary) return -1;
   if (!aIsPrimary && bIsPrimary) return 1;
 
-  // Both are N2430** -> numeric/natural ascending order (N243001 < N243002 < ...)
+  // Both follow N2430** -> smallest to largest
   if (aIsPrimary && bIsPrimary) {
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   }
 
-  // Both are non-N2430** (placed at the bottom) -> push 'MANUAL' to very end, sort others naturally
+  // Both do NOT follow N2430** (all placed at the bottom) -> push 'MANUAL' to very end
   if (a === 'MANUAL' && b !== 'MANUAL') return 1;
   if (b === 'MANUAL' && a !== 'MANUAL') return -1;
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
@@ -254,7 +254,7 @@ function setFullScreenMode(enabled) {
   }
 }
 
-/* ===== TAB 1: MANUAL ASSIGNMENTS & DATA ENTRY MODAL ===== */
+/* ===== TAB 1: ASSIGNMENTS & MANUAL DATA ENTRY MODAL ===== */
 function bindAssignmentEvents() {
   document.getElementById('assignmentSearch').addEventListener('input', renderAssignmentsList);
 
@@ -422,7 +422,8 @@ function resolveSingleEntry(rawInput, preselectedStudent = null) {
       stu = exact;
     } else {
       const partialMatches = findMatchingStudents(raw);
-      // Only auto-resolve when there is a SINGLE unique match; multiple matches remain as-is!
+      // Matches old Submission Hub behavior: only auto-pick if there's 1 unique match;
+      // if multiple matches exist (e.g. "Hossain" or "9"), keep raw text as entered!
       if (partialMatches.length === 1) {
         stu = partialMatches[0];
       }
@@ -597,7 +598,7 @@ function renderSubmissionTable() {
         <td>${escapeHtml(item.date)}</td>
         <td>${escapeHtml(item.time)}</td>
         <td class="action-col">
-          <button class="row-del-btn" title="Remove entry" onclick="removeSubmissionEntry('${escapeHtml(item.entryUid)}')">✕</button>
+          <button type="button" class="row-del-btn" title="Remove entry" onclick="removeSubmissionEntry('${escapeHtml(item.entryUid)}')">✕</button>
         </td>
       </tr>
     `;
@@ -686,7 +687,7 @@ function parseSmartLine(rawLine) {
   const cleanedText = line.replace(/\((host|me|co-host)\)/gi, '').trim();
 
   // Priority 1: Extract any explicit Student ID pattern (e.g., N243018, N253011, etc.)
-  const idMatch = cleanedText.match(/([A-Za-z]\d{6,8})/);
+  const idMatch = cleanedText.match(/\b([A-Za-z]\d{6,8})\b/);
   if (idMatch) {
     const extractedId = idMatch[1].toUpperCase();
     const dbStu = state.students.find((s) => s.id.toUpperCase() === extractedId);
@@ -755,8 +756,7 @@ function bindSmartEntryEvents() {
   document.getElementById('parseSmartListBtn').addEventListener('click', () => {
     const rawText = document.getElementById('smartBulkText').value;
     const lines = rawText
-      .split(/?
-|,/)
+      .split(/\r?\n|,/)
       .map((l) => l.trim())
       .filter(Boolean);
 
@@ -813,7 +813,6 @@ function bindSmartEntryEvents() {
     }
   });
 
-  // Quick-add input inside Smart Review stage (uses same autocomplete matching)
   const smartQuickInput = document.getElementById('smartQuickAddInput');
   smartQuickInput.addEventListener('input', () => {
     smartSelectedMatchStudent = null;
@@ -882,7 +881,6 @@ function bindSmartEntryEvents() {
     state.assignments.unshift(newAssignment);
     saveState();
 
-    // Reset Smart Entry tab & navigate back to Default Home Tab
     smartStagingEntries = [];
     document.getElementById('smartTitleInput').value = '';
     document.getElementById('smartBulkText').value = '';
@@ -1011,7 +1009,6 @@ window.updateSmartRowField = function(entryUid, field, rawVal) {
   if (field === 'studentId') {
     const cleanId = val.toUpperCase() || 'MANUAL';
     row.studentId = cleanId;
-    // If edited ID matches a student in DB, auto-fill their official batch if batch was Others
     const dbMatch = state.students.find((s) => s.id.toUpperCase() === cleanId);
     if (dbMatch) {
       row.batch = classifyBatch(dbMatch.id, dbMatch.batch);
@@ -1221,7 +1218,7 @@ function renderStudentTable() {
         <td><strong>${escapeHtml(s.id)}</strong></td>
         <td>${escapeHtml(s.name)}</td>
         <td><span class="batch-badge ${batch === 'Others' ? 'others' : ''}">${escapeHtml(batch)}</span></td>
-        <td><button class="row-del-btn" onclick="deleteStudent('${escapeHtml(s.id)}')">✕</button></td>
+        <td><button type="button" class="row-del-btn" onclick="deleteStudent('${escapeHtml(s.id)}')">✕</button></td>
       </tr>
     `;
   }).join('');
