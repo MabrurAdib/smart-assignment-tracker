@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-assignment-tracker-cache-v2';
+const CACHE_NAME = 'smart-assignment-tracker-cache-v3';
 const ASSETS = [
   './',
   './index.html',

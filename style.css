@@ -10,6 +10,9 @@
   --primary-hover: #2563eb;
   --badge-bg: rgba(59, 130, 246, 0.18);
   --badge-border: rgba(59, 130, 246, 0.4);
+  --alias-bg: rgba(16, 185, 129, 0.14);
+  --alias-border: rgba(16, 185, 129, 0.36);
+  --alias-text: #6ee7b7;
   --success: #10b981;
   --success-hover: #059669;
   --warn-bg: rgba(245, 158, 11, 0.14);
@@ -373,10 +376,11 @@ button, .file-btn {
   flex-direction: column;
   gap: 12px;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  overflow-y: auto;
 }
 
 .small-modal {
-  max-width: 420px;
+  max-width: 440px;
 }
 
 .modal-top {
@@ -546,7 +550,7 @@ body.fullscreen-ss-active .fab {
   background: var(--surface-2);
   border: 1px solid var(--primary);
   border-radius: 12px;
-  max-height: 210px;
+  max-height: 220px;
   overflow-y: auto;
   z-index: 80;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
@@ -590,6 +594,11 @@ body.fullscreen-ss-active .fab {
   color: #93c5fd;
 }
 
+.match-option-aliases {
+  font-size: 11px;
+  color: var(--alias-text);
+}
+
 .match-preview {
   margin-top: 8px;
   background: var(--surface);
@@ -605,6 +614,90 @@ body.fullscreen-ss-active .fab {
   border-color: rgba(16, 185, 129, 0.45);
   color: #a7f3d0;
   background: rgba(16, 185, 129, 0.08);
+}
+
+/* ===== ALIAS CHIPS & TAG INPUT ===== */
+.db-aliases-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.alias-pill {
+  background: var(--alias-bg);
+  border: 1px solid var(--alias-border);
+  color: var(--alias-text);
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.alias-pill button {
+  background: transparent;
+  color: var(--alias-text);
+  font-size: 11px;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.alias-tag-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.alias-tag-box:focus-within {
+  border-color: var(--primary);
+}
+
+.alias-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.alias-tag-box input {
+  background: transparent;
+  border: none;
+  padding: 4px;
+  font-size: 13.5px;
+  color: var(--text);
+}
+
+.alias-tag-box input:focus {
+  outline: none;
+}
+
+.learn-alias-box {
+  background: var(--alias-bg);
+  border: 1px solid var(--alias-border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  color: var(--alias-text);
+  font-size: 12.5px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.checkbox-label input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--success);
+  width: 15px;
+  height: 15px;
 }
 
 /* ===== ENTRY TOOLBAR & TABLE ===== */
@@ -811,7 +904,7 @@ tr.needs-review-row {
 
 /* ===== PICK LIST IN DATABASE MATCH MODAL ===== */
 .pick-list {
-  max-height: 52vh;
+  max-height: 50vh;
   overflow-y: auto;
   border: 1px solid var(--border);
   border-radius: 12px;

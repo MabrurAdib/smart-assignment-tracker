@@ -42,13 +42,13 @@
     <!-- TAB 1 (DEFAULT HOME): ASSIGNMENTS (MANUAL + SAVED NOTES) -->
     <section id="tab-assignments" class="tab-panel active">
       <div class="search-wrap">
-        <input type="search" id="assignmentSearch" placeholder="Search assignment titles, student IDs, or names..." autocomplete="off" />
+        <input type="search" id="assignmentSearch" placeholder="Search assignment titles, student IDs, names, or aliases..." autocomplete="off" />
       </div>
 
       <div id="assignmentsList" class="assignments-grid"></div>
       <div id="assignmentsEmpty" class="empty-state hidden">
         <p>No assignment sheets yet.</p>
-        <p class="muted">Tap the <strong>+</strong> button below to create a note manually, or open <strong>Smart Entry</strong> to paste a batch list.</p>
+        <p class="muted">Tap the <strong>+</strong> button below to create a note manually, or open <strong>Smart Entry</strong> to paste a Google Meet / Zoom participant list.</p>
       </div>
     </section>
 
@@ -58,27 +58,27 @@
       <div id="smartInputCard" class="card mb-12">
         <div class="panel-head">
           <div>
-            <h2>⚡ Smart Batch Entry</h2>
-            <p class="muted">Paste Zoom participant lists, messy names, or Student IDs. Unique matches resolve automatically; ambiguous or unknown lines stay editable in the review table.</p>
+            <h2>⚡ Smart Batch Entry (Meet &amp; Zoom)</h2>
+            <p class="muted">Paste Google Meet or Zoom participant lists, Gmail display names, nicknames, or Student IDs. Matches against Student IDs, Official Names, and saved <strong>Aliases</strong> automatically.</p>
           </div>
           <button type="button" id="clearSmartInputBtn" class="btn-secondary btn-sm">Clear</button>
         </div>
 
         <div class="stack-form mt-12">
           <label for="smartTitleInput">Note Title *</label>
-          <input type="text" id="smartTitleInput" placeholder="e.g. Romantic Poetry (Online 3/12/2026)" autocomplete="off" />
+          <input type="text" id="smartTitleInput" placeholder="e.g. Romantic Poetry (Meet 4/12/2026)" autocomplete="off" />
 
           <label for="smartBulkText" class="mt-10">Paste Attendance List (one per line or comma-separated)</label>
           <textarea
             id="smartBulkText"
             rows="8"
-            placeholder="Paste IDs, names, or Zoom lines here...
+            placeholder="Paste Meet/Zoom participants, Gmail names, or Student IDs here...
 Example:
+Mr. Weird (You)
 Adnan (N243018)
 N243011
-Saif Uddin
-Mossharrof
-Rohit (N243001)"
+itz_rafi
+Saif Uddin"
           ></textarea>
 
           <div class="btn-row mt-10">
@@ -96,13 +96,13 @@ Rohit (N243001)"
 
         <!-- Add extra single student using existing autocomplete mechanism -->
         <div class="entry-box mt-10">
-          <label for="smartQuickAddInput" class="entry-label">Add Another Student (ID or Name)</label>
+          <label for="smartQuickAddInput" class="entry-label">Add Another Student (ID, Name, or Alias)</label>
           <div class="entry-input-row">
             <div class="autocomplete-wrap">
               <input
                 type="text"
                 id="smartQuickAddInput"
-                placeholder="e.g. N243091 or Tasnim Ahmed"
+                placeholder="e.g. N243091, Tasnim Ahmed, or Meet alias"
                 autocomplete="off"
                 autocapitalize="characters"
               />
@@ -111,7 +111,7 @@ Rohit (N243001)"
             <button type="button" id="smartQuickAddBtn" class="btn-primary">Add</button>
           </div>
           <div id="smartMatchPreviewPill" class="match-preview">
-            Type a Student ID or Name to match with local database...
+            Type a Student ID, Name, or Alias to match with local database...
           </div>
         </div>
 
@@ -125,7 +125,7 @@ Rohit (N243001)"
           </div>
         </div>
 
-        <p class="muted mt-10">Tap any <strong>ID</strong>, <strong>Batch</strong>, or <strong>Name</strong> cell below to edit directly, or tap 🔍 on a row to pick from your Student Database.</p>
+        <p class="muted mt-10">Tap any <strong>ID</strong>, <strong>Batch</strong>, or <strong>Name</strong> cell to edit directly, or tap 🔍 on an unmatched row to pick a student &amp; auto-save their Meet name as an <strong>Alias</strong>.</p>
 
         <div class="table-wrap smart-table-wrap mt-10">
           <table class="data-table submission-table">
@@ -154,8 +154,8 @@ Rohit (N243001)"
       <div class="card mb-12">
         <div class="panel-head">
           <div>
-            <h2>Student Roster</h2>
-            <p class="muted">Import from Excel (.xlsx / .csv), add manually, sort serially (N2430** first, others at bottom), or export XLSX.</p>
+            <h2>Student Roster &amp; Meet Aliases</h2>
+            <p class="muted">Import from Excel (.xlsx / .csv), manage Google Meet / Zoom <strong>Aliases</strong> per student, sort serially (N2430** first), or export XLSX.</p>
           </div>
           <div class="btn-row">
             <label class="btn-primary btn-sm file-btn">
@@ -169,7 +169,7 @@ Rohit (N243001)"
 
         <div class="db-filter-row mt-10">
           <div class="search-wrap flex-1">
-            <input type="search" id="studentSearch" placeholder="Filter roster by ID, name, or batch..." autocomplete="off" />
+            <input type="search" id="studentSearch" placeholder="Filter by ID, official name, alias, or batch..." autocomplete="off" />
           </div>
           <button type="button" id="toggleDbSortBtn" class="btn-secondary btn-sm">Sort: Default</button>
         </div>
@@ -180,9 +180,9 @@ Rohit (N243001)"
               <tr>
                 <th style="width: 44px;">SL.</th>
                 <th>Student ID</th>
-                <th>Name</th>
+                <th>Name &amp; Meet Aliases</th>
                 <th>Batch</th>
-                <th style="width: 42px;"></th>
+                <th style="width: 74px;"></th>
               </tr>
             </thead>
             <tbody id="studentTableBody"></tbody>
@@ -205,15 +205,15 @@ Rohit (N243001)"
         <button type="button" id="closeEntryModalBtn" class="close-btn" aria-label="Close">✕</button>
       </div>
 
-      <!-- Dual ID + Name Entry Section (Hidden in Full-Screen Long SS Mode) -->
+      <!-- Dual ID + Name + Alias Entry Section (Hidden in Full-Screen Long SS Mode) -->
       <div class="entry-box" id="entryInputSection">
-        <label for="entryInput" class="entry-label">Add Entry (Student ID or Name)</label>
+        <label for="entryInput" class="entry-label">Add Entry (Student ID, Name, or Meet Alias)</label>
         <div class="entry-input-row">
           <div class="autocomplete-wrap">
             <input
               type="text"
               id="entryInput"
-              placeholder="e.g. N243091 or Tasnim Ahmed"
+              placeholder="e.g. N243091, Tasnim Ahmed, or alias"
               autocomplete="off"
               autocapitalize="characters"
             />
@@ -222,7 +222,7 @@ Rohit (N243001)"
           <button type="button" id="addEntryBtn" class="btn-primary">Add</button>
         </div>
         <div id="matchPreviewPill" class="match-preview">
-          Type a Student ID or Name to match with local database...
+          Type a Student ID, Name, or Alias to match with local database...
         </div>
       </div>
 
@@ -260,7 +260,7 @@ Rohit (N243001)"
     </div>
   </div>
 
-  <!-- MODAL: PICK STUDENT FROM DATABASE FOR STAGING ROW -->
+  <!-- MODAL: PICK STUDENT FROM DATABASE FOR STAGING ROW (WITH 1-CLICK LEARN ALIAS) -->
   <div id="pickStudentModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close-modal="pickStudentModal"></div>
     <div class="modal-card small-modal">
@@ -268,28 +268,47 @@ Rohit (N243001)"
         <h3>Match From Database</h3>
         <button type="button" class="close-btn" data-close-modal="pickStudentModal">✕</button>
       </div>
+      <div id="learnAliasBanner" class="learn-alias-box hidden">
+        <label class="checkbox-label">
+          <input type="checkbox" id="saveAsAliasCheckbox" checked />
+          <span>Also save <strong id="learnAliasNameText"></strong> as a Meet/Zoom alias for this student</span>
+        </label>
+      </div>
       <div class="search-wrap">
-        <input type="search" id="pickStudentSearch" placeholder="Search student ID or name..." autocomplete="off" />
+        <input type="search" id="pickStudentSearch" placeholder="Search student ID, name, or alias..." autocomplete="off" />
       </div>
       <div id="pickStudentList" class="pick-list"></div>
     </div>
   </div>
 
-  <!-- MODAL: ADD / EDIT STUDENT -->
+  <!-- MODAL: ADD / EDIT STUDENT & ALIASES -->
   <div id="studentModal" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-backdrop" data-close-modal="studentModal"></div>
     <div class="modal-card small-modal">
       <div class="modal-top">
-        <h3>Add / Update Student</h3>
+        <h3 id="studentModalHeading">Add / Update Student</h3>
         <button type="button" class="close-btn" data-close-modal="studentModal">✕</button>
       </div>
       <form id="studentForm" class="stack-form">
         <label>Student ID *</label>
         <input type="text" id="stuIdInput" placeholder="e.g. N243091" required />
-        <label>Full Name *</label>
+        <label>Official Full Name *</label>
         <input type="text" id="stuNameInput" placeholder="e.g. Tasnim Ahmed" required />
         <label>Batch (auto-classified if blank)</label>
         <input type="text" id="stuBatchInput" placeholder="e.g. ELL-48 or Others" />
+
+        <label>Google Meet / Zoom Aliases (press Enter or Comma to add)</label>
+        <div class="alias-tag-box" id="aliasTagBox">
+          <div id="aliasChipsContainer" class="alias-chips"></div>
+          <input
+            type="text"
+            id="stuAliasTagInput"
+            placeholder="e.g. Mr. Weird, Adib, itz_tasnim..."
+            autocomplete="off"
+          />
+        </div>
+        <p class="muted" style="font-size: 11.5px;">Add all Gmail display names or nicknames this student uses on Google Meet.</p>
+
         <div class="modal-footer mt-12">
           <button type="button" class="btn-secondary" data-close-modal="studentModal">Cancel</button>
           <button type="submit" class="btn-primary">Save Student</button>
@@ -306,7 +325,7 @@ Rohit (N243001)"
         <h3>Backup &amp; Restore</h3>
         <button type="button" class="close-btn" data-close-modal="backupModal">✕</button>
       </div>
-      <p class="muted">All assignments and student rosters are saved offline on this device. Compatible with Submission Hub JSON backups.</p>
+      <p class="muted">All assignments, student rosters, and aliases are saved offline on this device. Fully JSON-compatible with Submission Hub backups.</p>
       <div class="btn-row mt-12">
         <button type="button" id="exportJsonBtn" class="btn-primary">⬇️ Export JSON</button>
         <label class="btn-secondary file-btn">

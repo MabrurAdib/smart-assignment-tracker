@@ -14,24 +14,34 @@ let selectedMatchStudent = null;
 let smartSelectedMatchStudent = null;
 let smartStagingEntries = [];
 let pickingForRowUid = null;
+let editingStudentOriginalId = null;
+let modalAliasDraftList = [];
 let ignorePopCount = 0;
+
+function normalizeStudentRecord(s) {
+  return {
+    id: String(s.id || '').trim().toUpperCase(),
+    name: String(s.name || '').trim(),
+    batch: classifyBatch(s.id, s.batch),
+    aliases: Array.isArray(s.aliases)
+      ? Array.from(new Set(s.aliases.map((a) => String(a || '').trim()).filter(Boolean)))
+      : []
+  };
+}
 
 function loadState() {
   try {
-    // 1. Check permanent dedicated key first
     const primaryRaw = localStorage.getItem(STORAGE_KEY);
     if (primaryRaw) {
       const parsed = JSON.parse(primaryRaw);
       if (parsed && (Array.isArray(parsed.students) || Array.isArray(parsed.assignments))) {
         return {
-          students: Array.isArray(parsed.students) ? parsed.students : [],
+          students: Array.isArray(parsed.students) ? parsed.students.map(normalizeStudentRecord) : [],
           assignments: Array.isArray(parsed.assignments) ? parsed.assignments : []
         };
       }
     }
 
-    // 2. Auto-migrate from future/legacy keys of Smart Assignment Tracker ONLY
-    // (Keeps Submission Hub's 'submission_hub_data' completely separate!)
     const legacyTrackerKeys = ['smart_assignment_tracker_v1', 'smartAssignmentTrackerData'];
     for (const key of legacyTrackerKeys) {
       const val = localStorage.getItem(key);
@@ -40,7 +50,7 @@ function loadState() {
         const candidate = JSON.parse(val);
         if (candidate && (Array.isArray(candidate.assignments) || Array.isArray(candidate.students))) {
           const migrated = {
-            students: Array.isArray(candidate.students) ? candidate.students : [],
+            students: Array.isArray(candidate.students) ? candidate.students.map(normalizeStudentRecord) : [],
             assignments: Array.isArray(candidate.assignments) ? candidate.assignments : []
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
@@ -89,12 +99,10 @@ function compareStudentIds(idA, idB) {
   if (aIsPrimary && !bIsPrimary) return -1;
   if (!aIsPrimary && bIsPrimary) return 1;
 
-  // Both follow N2430** -> smallest to largest
   if (aIsPrimary && bIsPrimary) {
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   }
 
-  // Both do NOT follow N2430** (all placed at the bottom) -> push 'MANUAL' to very end
   if (a === 'MANUAL' && b !== 'MANUAL') return 1;
   if (b === 'MANUAL' && a !== 'MANUAL') return -1;
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
@@ -126,6 +134,18 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+/* ===== NORMALIZE GOOGLE MEET & ZOOM NOISE ===== */
+function cleanParticipantText(raw) {
+  let s = String(raw || '').trim();
+  // Remove leading list bullets like "1.", "2)", "-"
+  s = s.replace(/^\d+[\.\)\-]\s+/, '').trim();
+  // Remove Google Meet & Zoom status badges like "(You)", "(Presentation)", "(Host)", "(Co-host)", "(Me)", "Your presentation"
+  s = s.replace(/\((you|presentation|presenting|host|me|co-host|guest)\)/gi, '').trim();
+  s = s.replace(/\b(your presentation|presentation)\b$/i, '').trim();
+  // Collapse multiple spaces
+  return s.replace(/\s+/g, ' ').trim();
 }
 
 /* ===== INIT ===== */
@@ -251,6 +271,148 @@ function setFullScreenMode(enabled) {
     document.getElementById('matchDropdown').classList.add('hidden');
     window.scrollTo({ top: 0, behavior: 'instant' });
     showToast('Full-screen mode: ready for scrolling screenshot');
+  }
+}
+
+/* ===== SHARED MATCHING ENGINE (ID + OFFICIAL NAME + ALIASES) ===== */
+function findMatchingStudents(rawQuery) {
+  const q = cleanParticipantText(rawQuery).toLowerCase();
+  if (!q) return [];
+  return state.students.filter((s) => {
+    if (s.id.toLowerCase().includes(q)) return true;
+    if (s.name.toLowerCase().includes(q)) return true;
+    if (Array.isArray(s.aliases) && s.aliases.some((al) => al.toLowerCase().includes(q))) return true;
+    return false;
+  });
+}
+
+function findExactStudentMatch(rawQuery) {
+  const q = cleanParticipantText(rawQuery).toLowerCase();
+  if (!q) return null;
+  return state.students.find((s) => {
+    if (s.id.toLowerCase() === q) return true;
+    if (s.name.toLowerCase() === q) return true;
+    if (Array.isArray(s.aliases) && s.aliases.some((al) => al.toLowerCase() === q)) return true;
+    return false;
+  }) || null;
+}
+
+function getMatchedAliasLabel(student, rawQuery) {
+  const q = cleanParticipantText(rawQuery).toLowerCase();
+  if (!q || !Array.isArray(student.aliases)) return null;
+  if (student.id.toLowerCase() === q || student.name.toLowerCase() === q) return null;
+  const exactAlias = student.aliases.find((al) => al.toLowerCase() === q);
+  if (exactAlias) return exactAlias;
+  const partialAlias = student.aliases.find((al) => al.toLowerCase().includes(q));
+  return partialAlias || null;
+}
+
+function resolveSingleEntry(rawInput, preselectedStudent = null) {
+  const raw = cleanParticipantText(rawInput);
+  let stu = preselectedStudent;
+
+  if (!stu && raw) {
+    const exact = findExactStudentMatch(raw);
+    if (exact) {
+      stu = exact;
+    } else {
+      const partialMatches = findMatchingStudents(raw);
+      if (partialMatches.length === 1) {
+        stu = partialMatches[0];
+      }
+    }
+  }
+
+  if (stu) {
+    return {
+      studentId: stu.id.toUpperCase(),
+      name: stu.name,
+      batch: classifyBatch(stu.id, stu.batch),
+      matched: true
+    };
+  }
+
+  const looksLikeId = /^[A-Za-z0-9-]{4,12}$/.test(raw) && /\d/.test(raw);
+  if (looksLikeId) {
+    const cleanId = raw.toUpperCase();
+    return {
+      studentId: cleanId,
+      name: 'Unlisted Student',
+      batch: classifyBatch(cleanId),
+      matched: false
+    };
+  }
+
+  return {
+    studentId: 'MANUAL',
+    name: raw,
+    batch: 'Others',
+    matched: false
+  };
+}
+
+function updateLiveMatchUI(rawQuery, dropdownId, pillId, onPickCallback) {
+  const q = cleanParticipantText(rawQuery);
+  const dropdown = document.getElementById(dropdownId);
+  const pill = document.getElementById(pillId);
+
+  if (!q) {
+    dropdown.classList.add('hidden');
+    resetMatchPreview(pillId);
+    return;
+  }
+
+  const matches = findMatchingStudents(q);
+  const exactMatch = findExactStudentMatch(q);
+
+  if (exactMatch) {
+    const viaAlias = getMatchedAliasLabel(exactMatch, q);
+    const aliasNote = viaAlias ? ` via alias "${escapeHtml(viaAlias)}"` : '';
+    pill.className = 'match-preview matched';
+    pill.innerHTML = `✅ Matched${aliasNote}: <strong>${escapeHtml(exactMatch.name)}</strong> (${escapeHtml(exactMatch.id)} • ${escapeHtml(classifyBatch(exactMatch.id, exactMatch.batch))})`;
+  } else if (matches.length === 1) {
+    const viaAlias = getMatchedAliasLabel(matches[0], q);
+    const aliasNote = viaAlias ? ` via alias "${escapeHtml(viaAlias)}"` : '';
+    pill.className = 'match-preview matched';
+    pill.innerHTML = `✅ Unique Match${aliasNote}: <strong>${escapeHtml(matches[0].name)}</strong> (${escapeHtml(matches[0].id)}) — press Add or Enter`;
+  } else if (matches.length > 1) {
+    pill.className = 'match-preview';
+    pill.innerHTML = `⚠️ ${matches.length} matches found — tap one below, or press Add to log "${escapeHtml(q)}" as-is`;
+  } else {
+    pill.className = 'match-preview';
+    const looksLikeId = /^[A-Za-z0-9-]{4,12}$/.test(q) && /\d/.test(q);
+    pill.textContent = looksLikeId
+      ? `No database match for ID "${q.toUpperCase()}". Tapping Add will log it as Unlisted.`
+      : `No database match for "${q}". Tapping Add will log this custom name directly.`;
+  }
+
+  if (matches.length > 0) {
+    dropdown.innerHTML = matches.slice(0, 8).map((s) => {
+      const batch = classifyBatch(s.id, s.batch);
+      const aliasesHtml = s.aliases && s.aliases.length
+        ? `<span class="match-option-aliases">Aliases: ${escapeHtml(s.aliases.join(', '))}</span>`
+        : '';
+      return `
+        <button type="button" class="match-option" data-stu-id="${escapeHtml(s.id)}">
+          <div class="match-option-main">
+            <span class="match-option-name">${escapeHtml(s.name)}</span>
+            <span class="match-option-id">${escapeHtml(s.id)}</span>
+            ${aliasesHtml}
+          </div>
+          <span class="batch-badge ${batch === 'Others' ? 'others' : ''}">${escapeHtml(batch)}</span>
+        </button>
+      `;
+    }).join('');
+    dropdown.classList.remove('hidden');
+
+    dropdown.querySelectorAll('.match-option').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const stu = state.students.find((x) => x.id === btn.dataset.stuId);
+        if (stu) onPickCallback(stu);
+      });
+    });
+  } else {
+    dropdown.classList.add('hidden');
   }
 }
 
@@ -399,122 +561,7 @@ function closeEntryModal(viaPopstate = false) {
 function resetMatchPreview(pillId) {
   const pill = document.getElementById(pillId);
   pill.className = 'match-preview';
-  pill.textContent = 'Type a Student ID or Name to match with local database...';
-}
-
-function findMatchingStudents(rawQuery) {
-  const q = rawQuery.trim().toLowerCase();
-  if (!q) return [];
-  return state.students.filter((s) =>
-    s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
-  );
-}
-
-function resolveSingleEntry(rawInput, preselectedStudent = null) {
-  const raw = (rawInput || '').trim();
-  let stu = preselectedStudent;
-
-  if (!stu && raw) {
-    const exact = state.students.find(
-      (s) => s.id.toLowerCase() === raw.toLowerCase() || s.name.toLowerCase() === raw.toLowerCase()
-    );
-    if (exact) {
-      stu = exact;
-    } else {
-      const partialMatches = findMatchingStudents(raw);
-      // Matches old Submission Hub behavior: only auto-pick if there's 1 unique match;
-      // if multiple matches exist (e.g. "Hossain" or "9"), keep raw text as entered!
-      if (partialMatches.length === 1) {
-        stu = partialMatches[0];
-      }
-    }
-  }
-
-  if (stu) {
-    return {
-      studentId: stu.id.toUpperCase(),
-      name: stu.name,
-      batch: classifyBatch(stu.id, stu.batch),
-      matched: true
-    };
-  }
-
-  const looksLikeId = /^[A-Za-z0-9-]{4,12}$/.test(raw) && /\d/.test(raw);
-  if (looksLikeId) {
-    const cleanId = raw.toUpperCase();
-    return {
-      studentId: cleanId,
-      name: 'Unlisted Student',
-      batch: classifyBatch(cleanId),
-      matched: false
-    };
-  }
-
-  return {
-    studentId: 'MANUAL',
-    name: raw,
-    batch: 'Others',
-    matched: false
-  };
-}
-
-function updateLiveMatchUI(rawQuery, dropdownId, pillId, onPickCallback) {
-  const q = rawQuery.trim();
-  const dropdown = document.getElementById(dropdownId);
-  const pill = document.getElementById(pillId);
-
-  if (!q) {
-    dropdown.classList.add('hidden');
-    resetMatchPreview(pillId);
-    return;
-  }
-
-  const matches = findMatchingStudents(q);
-  const exactMatch = state.students.find(
-    (s) => s.id.toLowerCase() === q.toLowerCase() || s.name.toLowerCase() === q.toLowerCase()
-  );
-
-  if (exactMatch) {
-    pill.className = 'match-preview matched';
-    pill.innerHTML = `✅ Matched: <strong>${escapeHtml(exactMatch.name)}</strong> (${escapeHtml(exactMatch.id)} • ${escapeHtml(classifyBatch(exactMatch.id, exactMatch.batch))})`;
-  } else if (matches.length === 1) {
-    pill.className = 'match-preview matched';
-    pill.innerHTML = `✅ Unique Match: <strong>${escapeHtml(matches[0].name)}</strong> (${escapeHtml(matches[0].id)}) — press Add or Enter`;
-  } else if (matches.length > 1) {
-    pill.className = 'match-preview';
-    pill.innerHTML = `⚠️ ${matches.length} matches found — tap one below, or press Add to log "${escapeHtml(q)}" as-is`;
-  } else {
-    pill.className = 'match-preview';
-    const looksLikeId = /^[A-Za-z0-9-]{4,12}$/.test(q) && /\d/.test(q);
-    pill.textContent = looksLikeId
-      ? `No database match for ID "${q.toUpperCase()}". Tapping Add will log it as Unlisted.`
-      : `No database match for "${q}". Tapping Add will log this custom name directly.`;
-  }
-
-  if (matches.length > 0) {
-    dropdown.innerHTML = matches.slice(0, 8).map((s) => {
-      const batch = classifyBatch(s.id, s.batch);
-      return `
-        <button type="button" class="match-option" data-stu-id="${escapeHtml(s.id)}">
-          <div class="match-option-main">
-            <span class="match-option-name">${escapeHtml(s.name)}</span>
-            <span class="match-option-id">${escapeHtml(s.id)}</span>
-          </div>
-          <span class="batch-badge ${batch === 'Others' ? 'others' : ''}">${escapeHtml(batch)}</span>
-        </button>
-      `;
-    }).join('');
-    dropdown.classList.remove('hidden');
-
-    dropdown.querySelectorAll('.match-option').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const stu = state.students.find((x) => x.id === btn.dataset.stuId);
-        if (stu) onPickCallback(stu);
-      });
-    });
-  } else {
-    dropdown.classList.add('hidden');
-  }
+  pill.textContent = 'Type a Student ID, Name, or Alias to match with local database...';
 }
 
 function handleAddSubmission() {
@@ -524,7 +571,7 @@ function handleAddSubmission() {
   const inputEl = document.getElementById('entryInput');
   const raw = inputEl.value.trim();
   if (!raw && !selectedMatchStudent) {
-    showToast('Enter a Student ID or Name first.');
+    showToast('Enter a Student ID, Name, or Alias first.');
     return;
   }
 
@@ -572,7 +619,7 @@ function renderSubmissionTable() {
     tbody.innerHTML = `
       <tr>
         <td colspan="6" class="muted" style="text-align:center; padding: 20px;">
-          No submissions logged yet. Type a Student ID or Name above to add.
+          No submissions logged yet. Type a Student ID, Name, or Alias above to add.
         </td>
       </tr>
     `;
@@ -679,14 +726,11 @@ function exportCurrentAssignmentXlsx() {
   showToast('Exported XLSX!');
 }
 
-/* ===== TAB 2: SMART DATA ENTRY (BATCH PARSER + INLINE REVIEW TABLE) ===== */
+/* ===== TAB 2: SMART DATA ENTRY (MEET/ZOOM NOISE CLEANER + MULTI-ALIAS PARSER) ===== */
 function parseSmartLine(rawLine) {
-  let line = rawLine.trim();
-  // Strip common bullet numbers or Zoom markers like "1.", "2)", "(Host)", "(Me)"
-  line = line.replace(/^\d+[\.\)\-]\s+/, '').trim();
-  const cleanedText = line.replace(/\((host|me|co-host)\)/gi, '').trim();
+  const cleanedText = cleanParticipantText(rawLine);
 
-  // Priority 1: Extract any explicit Student ID pattern (e.g., N243018, N253011, etc.)
+  // Tier 1: Extract any explicit Student ID pattern (e.g., N243018, N253011, etc.)
   const idMatch = cleanedText.match(/\b([A-Za-z]\d{6,8})\b/);
   if (idMatch) {
     const extractedId = idMatch[1].toUpperCase();
@@ -696,11 +740,11 @@ function parseSmartLine(rawLine) {
         studentId: dbStu.id.toUpperCase(),
         name: dbStu.name,
         batch: classifyBatch(dbStu.id, dbStu.batch),
-        needsReview: false
+        needsReview: false,
+        rawUnmatchedName: ''
       };
     }
 
-    // ID extracted from text, not found in DB -> keep ID and remaining text as name
     const leftoverName = cleanedText
       .replace(new RegExp(extractedId, 'i'), '')
       .replace(/[\(\)\[\]\-\–\:]/g, ' ')
@@ -711,39 +755,43 @@ function parseSmartLine(rawLine) {
       studentId: extractedId,
       name: leftoverName || 'Unlisted Student',
       batch: classifyBatch(extractedId),
-      needsReview: true
+      needsReview: true,
+      rawUnmatchedName: leftoverName
     };
   }
 
-  // Priority 2: Match by Name (Exact match or SINGLE unique partial match)
-  const q = cleanedText.toLowerCase();
-  const exactNameStu = state.students.find((s) => s.name.toLowerCase() === q);
-  if (exactNameStu) {
+  // Tier 2: Exact Match against Official Name OR any saved Alias
+  const exactStu = findExactStudentMatch(cleanedText);
+  if (exactStu) {
     return {
-      studentId: exactNameStu.id.toUpperCase(),
-      name: exactNameStu.name,
-      batch: classifyBatch(exactNameStu.id, exactNameStu.batch),
-      needsReview: false
+      studentId: exactStu.id.toUpperCase(),
+      name: exactStu.name,
+      batch: classifyBatch(exactStu.id, exactStu.batch),
+      needsReview: false,
+      rawUnmatchedName: ''
     };
   }
 
-  const partialMatches = state.students.filter((s) => s.name.toLowerCase().includes(q));
+  // Tier 3: Unique Partial Match against Official Name OR any saved Alias
+  const partialMatches = findMatchingStudents(cleanedText);
   if (partialMatches.length === 1) {
     const stu = partialMatches[0];
     return {
       studentId: stu.id.toUpperCase(),
       name: stu.name,
       batch: classifyBatch(stu.id, stu.batch),
-      needsReview: false
+      needsReview: false,
+      rawUnmatchedName: ''
     };
   }
 
-  // Multiple matches (e.g., "Hossain" or "9") or 0 matches -> keep raw text as entered for later editing!
+  // Ambiguous (multiple hits) or Unknown (0 hits) -> keep raw text untouched for inline review / 1-click alias learning
   return {
     studentId: 'MANUAL',
     name: cleanedText,
     batch: 'Others',
-    needsReview: true
+    needsReview: true,
+    rawUnmatchedName: cleanedText
   };
 }
 
@@ -761,7 +809,7 @@ function bindSmartEntryEvents() {
       .filter(Boolean);
 
     if (!lines.length) {
-      showToast('Paste at least one Student ID or Name first.');
+      showToast('Paste at least one Student ID, Name, or Meet participant first.');
       return;
     }
 
@@ -773,7 +821,10 @@ function bindSmartEntryEvents() {
     let skippedDupes = 0;
 
     lines.forEach((line) => {
-      const parsed = parseSmartLine(line);
+      const cleaned = cleanParticipantText(line);
+      if (!cleaned) return;
+
+      const parsed = parseSmartLine(cleaned);
       const isDuplicate = smartStagingEntries.some((existing) =>
         parsed.studentId !== 'MANUAL'
           ? existing.studentId.toUpperCase() === parsed.studentId
@@ -792,7 +843,8 @@ function bindSmartEntryEvents() {
         batch: parsed.batch,
         date: dateNow,
         time: timeNow,
-        needsReview: parsed.needsReview
+        needsReview: parsed.needsReview,
+        rawUnmatchedName: parsed.rawUnmatchedName
       });
     });
 
@@ -897,7 +949,7 @@ function handleSmartQuickAdd() {
   const inputEl = document.getElementById('smartQuickAddInput');
   const raw = inputEl.value.trim();
   if (!raw && !smartSelectedMatchStudent) {
-    showToast('Enter a Student ID or Name first.');
+    showToast('Enter a Student ID, Name, or Alias first.');
     return;
   }
 
@@ -921,7 +973,8 @@ function handleSmartQuickAdd() {
     batch: resolved.batch,
     date: formatDateNow(),
     time: formatTimeNow(),
-    needsReview: !resolved.matched
+    needsReview: !resolved.matched,
+    rawUnmatchedName: !resolved.matched ? cleanParticipantText(raw) : ''
   });
 
   smartSelectedMatchStudent = null;
@@ -992,7 +1045,7 @@ function renderSmartReviewTable() {
         <td class="muted">${escapeHtml(item.date)}</td>
         <td>
           <div class="row-actions-cell">
-            <button type="button" class="row-icon-btn" title="Pick from Student Database" onclick="openPickStudentModal('${escapeHtml(item.entryUid)}')">🔍</button>
+            <button type="button" class="row-icon-btn" title="Pick from Student Database & Save Alias" onclick="openPickStudentModal('${escapeHtml(item.entryUid)}')">🔍</button>
             <button type="button" class="row-del-btn" title="Remove row" onclick="removeSmartRow('${escapeHtml(item.entryUid)}')">✕</button>
           </div>
         </td>
@@ -1033,12 +1086,28 @@ window.removeSmartRow = function(entryUid) {
   renderSmartReviewTable();
 };
 
-/* ===== PICK STUDENT FROM DATABASE MODAL (FOR STAGING TABLE ROWS) ===== */
+/* ===== PICK STUDENT FROM DATABASE MODAL + 1-CLICK LEARN ALIAS ===== */
 window.openPickStudentModal = function(entryUid) {
   pickingForRowUid = entryUid;
   const searchInput = document.getElementById('pickStudentSearch');
+  const learnBanner = document.getElementById('learnAliasBanner');
+  const learnText = document.getElementById('learnAliasNameText');
+  const learnCheck = document.getElementById('saveAsAliasCheckbox');
+
   const row = smartStagingEntries.find((r) => r.entryUid === entryUid);
-  searchInput.value = row && row.name !== 'Unlisted Student' ? row.name : '';
+  const candidateAlias = row && row.rawUnmatchedName && row.rawUnmatchedName !== 'Unlisted Student'
+    ? row.rawUnmatchedName
+    : (row && row.studentId === 'MANUAL' ? row.name : '');
+
+  if (candidateAlias) {
+    learnText.textContent = `"${candidateAlias}"`;
+    learnCheck.checked = true;
+    learnBanner.classList.remove('hidden');
+  } else {
+    learnBanner.classList.add('hidden');
+  }
+
+  searchInput.value = '';
   renderPickStudentList();
   document.getElementById('pickStudentModal').classList.remove('hidden');
   pushModalHistory('pickStudentModal');
@@ -1051,7 +1120,10 @@ function renderPickStudentList() {
 
   const sortedStudents = [...state.students].sort((a, b) => compareStudentIds(a.id, b.id));
   const filtered = sortedStudents.filter((s) =>
-    !q || s.id.toLowerCase().includes(q) || s.name.toLowerCase().includes(q)
+    !q ||
+    s.id.toLowerCase().includes(q) ||
+    s.name.toLowerCase().includes(q) ||
+    (Array.isArray(s.aliases) && s.aliases.some((al) => al.toLowerCase().includes(q)))
   );
 
   if (!filtered.length) {
@@ -1061,11 +1133,15 @@ function renderPickStudentList() {
 
   container.innerHTML = filtered.slice(0, 40).map((s) => {
     const batch = classifyBatch(s.id, s.batch);
+    const aliasesHtml = s.aliases && s.aliases.length
+      ? `<span class="match-option-aliases">Aliases: ${escapeHtml(s.aliases.join(', '))}</span>`
+      : '';
     return `
       <button type="button" class="match-option" onclick="applyPickedStudent('${escapeHtml(s.id)}')">
         <div class="match-option-main">
           <span class="match-option-name">${escapeHtml(s.name)}</span>
           <span class="match-option-id">${escapeHtml(s.id)}</span>
+          ${aliasesHtml}
         </div>
         <span class="batch-badge ${batch === 'Others' ? 'others' : ''}">${escapeHtml(batch)}</span>
       </button>
@@ -1076,20 +1152,105 @@ function renderPickStudentList() {
 window.applyPickedStudent = function(stuId) {
   const stu = state.students.find((s) => s.id === stuId);
   const row = smartStagingEntries.find((r) => r.entryUid === pickingForRowUid);
+  const learnBanner = document.getElementById('learnAliasBanner');
+  const shouldSaveAlias = !learnBanner.classList.contains('hidden') && document.getElementById('saveAsAliasCheckbox').checked;
+
   if (stu && row) {
+    const rawAlias = (row.rawUnmatchedName || (row.studentId === 'MANUAL' ? row.name : '')).trim();
     row.studentId = stu.id.toUpperCase();
     row.name = stu.name;
     row.batch = classifyBatch(stu.id, stu.batch);
     row.needsReview = false;
+
+    let savedAliasMsg = '';
+    if (shouldSaveAlias && rawAlias && rawAlias.toLowerCase() !== stu.name.toLowerCase()) {
+      stu.aliases = Array.isArray(stu.aliases) ? stu.aliases : [];
+      const alreadyExists = stu.aliases.some((al) => al.toLowerCase() === rawAlias.toLowerCase());
+      if (!alreadyExists) {
+        stu.aliases.push(rawAlias);
+        saveState();
+        renderStudentTable();
+        savedAliasMsg = ` & saved alias "${rawAlias}"`;
+      }
+    }
+
     renderSmartReviewTable();
-    showToast(`Matched ${stu.name}`);
+    showToast(`Matched ${stu.name}${savedAliasMsg}`);
   }
+
   document.getElementById('pickStudentModal').classList.add('hidden');
   popModalHistoryIfActive('pickStudentModal');
   pickingForRowUid = null;
 };
 
-/* ===== TAB 3: STUDENT DATABASE ===== */
+/* ===== TAB 3: STUDENT DATABASE & MULTI-ALIAS EDITOR ===== */
+function renderModalAliasChips() {
+  const container = document.getElementById('aliasChipsContainer');
+  if (!modalAliasDraftList.length) {
+    container.innerHTML = '';
+    return;
+  }
+
+  container.innerHTML = modalAliasDraftList.map((al, idx) => `
+    <span class="alias-pill">
+      ${escapeHtml(al)}
+      <button type="button" aria-label="Remove alias" onclick="removeDraftAlias(${idx})">✕</button>
+    </span>
+  `).join('');
+}
+
+window.removeDraftAlias = function(idx) {
+  modalAliasDraftList.splice(idx, 1);
+  renderModalAliasChips();
+};
+
+function addDraftAliasFromInput() {
+  const input = document.getElementById('stuAliasTagInput');
+  const parts = input.value
+    .split(',')
+    .map((p) => cleanParticipantText(p))
+    .filter(Boolean);
+
+  if (!parts.length) return;
+
+  parts.forEach((alias) => {
+    const existsInDraft = modalAliasDraftList.some((a) => a.toLowerCase() === alias.toLowerCase());
+    if (!existsInDraft) {
+      // Check collision with other students
+      const currentId = document.getElementById('stuIdInput').value.trim().toUpperCase();
+      const owner = state.students.find((s) =>
+        s.id.toUpperCase() !== currentId &&
+        Array.isArray(s.aliases) &&
+        s.aliases.some((a) => a.toLowerCase() === alias.toLowerCase())
+      );
+      if (owner) {
+        showToast(`Note: "${alias}" is also an alias for ${owner.name} (${owner.id})`);
+      }
+      modalAliasDraftList.push(alias);
+    }
+  });
+
+  input.value = '';
+  renderModalAliasChips();
+}
+
+window.openEditStudentModal = function(stuId) {
+  const stu = state.students.find((s) => s.id === stuId);
+  if (!stu) return;
+
+  editingStudentOriginalId = stu.id;
+  document.getElementById('studentModalHeading').textContent = 'Edit Student & Aliases';
+  document.getElementById('stuIdInput').value = stu.id;
+  document.getElementById('stuNameInput').value = stu.name;
+  document.getElementById('stuBatchInput').value = stu.batch || '';
+  document.getElementById('stuAliasTagInput').value = '';
+  modalAliasDraftList = Array.isArray(stu.aliases) ? [...stu.aliases] : [];
+  renderModalAliasChips();
+
+  document.getElementById('studentModal').classList.remove('hidden');
+  pushModalHistory('studentModal');
+};
+
 function bindStudentDatabaseEvents() {
   document.getElementById('studentSearch').addEventListener('input', renderStudentTable);
   document.getElementById('pickStudentSearch').addEventListener('input', renderPickStudentList);
@@ -1105,26 +1266,54 @@ function bindStudentDatabaseEvents() {
   document.getElementById('exportDatabaseXlsxBtn').addEventListener('click', exportDatabaseXlsx);
 
   document.getElementById('addStudentBtn').addEventListener('click', () => {
+    editingStudentOriginalId = null;
+    document.getElementById('studentModalHeading').textContent = 'Add Student & Aliases';
     document.getElementById('studentForm').reset();
+    modalAliasDraftList = [];
+    renderModalAliasChips();
     document.getElementById('studentModal').classList.remove('hidden');
     pushModalHistory('studentModal');
   });
 
+  const aliasInput = document.getElementById('stuAliasTagInput');
+  aliasInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') {
+      e.preventDefault();
+      addDraftAliasFromInput();
+    }
+  });
+  aliasInput.addEventListener('blur', addDraftAliasFromInput);
+
   document.getElementById('studentForm').addEventListener('submit', (e) => {
     e.preventDefault();
+    addDraftAliasFromInput();
+
     const id = document.getElementById('stuIdInput').value.trim().toUpperCase();
     const name = document.getElementById('stuNameInput').value.trim();
     const batch = classifyBatch(id, document.getElementById('stuBatchInput').value);
 
     if (!id || !name) return;
+
+    // If ID was changed while editing, remove the old ID record first
+    if (editingStudentOriginalId && editingStudentOriginalId !== id) {
+      state.students = state.students.filter((s) => s.id.toUpperCase() !== editingStudentOriginalId);
+    }
+
     const existing = state.students.find((s) => s.id.toUpperCase() === id);
     if (existing) {
       existing.name = name;
       existing.batch = batch;
+      existing.aliases = [...modalAliasDraftList];
     } else {
-      state.students.push({ id, name, batch });
+      state.students.push({
+        id,
+        name,
+        batch,
+        aliases: [...modalAliasDraftList]
+      });
     }
 
+    editingStudentOriginalId = null;
     saveState();
     renderAll();
     document.getElementById('studentModal').classList.add('hidden');
@@ -1152,18 +1341,33 @@ function bindStudentDatabaseEvents() {
         const idKey = keys.find((k) => /id|roll|matric/i.test(k)) || keys[0];
         const nameKey = keys.find((k) => /name|student/i.test(k)) || keys[1];
         const batchKey = keys.find((k) => /batch|section|group/i.test(k));
+        const aliasKey = keys.find((k) => /alias|nickname|meet|zoom/i.test(k));
 
         const id = String(r[idKey] || '').trim().toUpperCase();
         const name = String(r[nameKey] || '').trim();
         if (!id || !name || id === 'STUDENT ID') return;
 
         const batch = classifyBatch(id, batchKey ? String(r[batchKey] || '') : '');
+        const importedAliases = aliasKey
+          ? String(r[aliasKey] || '')
+              .split(/\||,/)
+              .map((a) => cleanParticipantText(a))
+              .filter(Boolean)
+          : [];
+
         const existing = state.students.find((s) => s.id.toUpperCase() === id);
         if (existing) {
           existing.name = name;
           existing.batch = batch;
+          const mergedAliases = new Set([...(existing.aliases || []), ...importedAliases]);
+          existing.aliases = Array.from(mergedAliases);
         } else {
-          state.students.push({ id, name, batch });
+          state.students.push({
+            id,
+            name,
+            batch,
+            aliases: Array.from(new Set(importedAliases))
+          });
         }
         count++;
       });
@@ -1192,7 +1396,8 @@ function getFilteredAndSortedStudents() {
     !q ||
     s.id.toLowerCase().includes(q) ||
     s.name.toLowerCase().includes(q) ||
-    (s.batch || '').toLowerCase().includes(q)
+    (s.batch || '').toLowerCase().includes(q) ||
+    (Array.isArray(s.aliases) && s.aliases.some((al) => al.toLowerCase().includes(q)))
   );
 
   if (dbSortById) {
@@ -1212,13 +1417,24 @@ function renderStudentTable() {
 
   tbody.innerHTML = list.map((s, idx) => {
     const batch = classifyBatch(s.id, s.batch);
+    const aliasesHtml = Array.isArray(s.aliases) && s.aliases.length
+      ? `<div class="db-aliases-row">${s.aliases.map((al) => `<span class="alias-pill">${escapeHtml(al)}</span>`).join('')}</div>`
+      : '';
     return `
       <tr>
         <td>${idx + 1}</td>
         <td><strong>${escapeHtml(s.id)}</strong></td>
-        <td>${escapeHtml(s.name)}</td>
+        <td>
+          <div>${escapeHtml(s.name)}</div>
+          ${aliasesHtml}
+        </td>
         <td><span class="batch-badge ${batch === 'Others' ? 'others' : ''}">${escapeHtml(batch)}</span></td>
-        <td><button type="button" class="row-del-btn" onclick="deleteStudent('${escapeHtml(s.id)}')">✕</button></td>
+        <td>
+          <div class="row-actions-cell">
+            <button type="button" class="row-icon-btn" title="Edit Student & Aliases" onclick="openEditStudentModal('${escapeHtml(s.id)}')">✏️</button>
+            <button type="button" class="row-del-btn" title="Delete Student" onclick="deleteStudent('${escapeHtml(s.id)}')">✕</button>
+          </div>
+        </td>
       </tr>
     `;
   }).join('');
@@ -1242,7 +1458,8 @@ function exportDatabaseXlsx() {
     'SL.': i + 1,
     'Student ID': s.id,
     'Name': s.name,
-    'Batch': classifyBatch(s.id, s.batch)
+    'Batch': classifyBatch(s.id, s.batch),
+    'Aliases': Array.isArray(s.aliases) ? s.aliases.join(' | ') : ''
   }));
 
   const ws = XLSX.utils.json_to_sheet(rows);
@@ -1284,7 +1501,7 @@ function bindBackupEvents() {
     reader.onload = (ev) => {
       try {
         const imported = JSON.parse(ev.target.result);
-        if (Array.isArray(imported.students)) state.students = imported.students;
+        if (Array.isArray(imported.students)) state.students = imported.students.map(normalizeStudentRecord);
         if (Array.isArray(imported.assignments)) state.assignments = imported.assignments;
         saveState();
         renderAll();

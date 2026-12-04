@@ -1,7 +1,7 @@
 {
   "name": "Smart Assignment Tracker",
   "short_name": "Smart Tracker",
-  "description": "Offline-first assignment & Zoom attendance tracker with manual entry, smart batch parsing, and XLSX export.",
+  "description": "Offline-first assignment & Google Meet/Zoom attendance tracker with student aliases, smart batch parsing, and XLSX export.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0b1120",
